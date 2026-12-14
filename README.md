@@ -35,14 +35,14 @@ Open two terminals from the repository root.
 
 ```powershell
 cd server
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev
 ```
 
 ```powershell
 cd client
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev
 ```
 
 Open <http://localhost:5173>. The Vite development server proxies `/api` requests to `http://localhost:4000`. The API health check is at <http://localhost:4000/api/health>.
@@ -51,7 +51,7 @@ Open <http://localhost:5173>. The Vite development server proxies `/api` request
 
 ```powershell
 cd client
-npm run build
+npm.cmd run build
 ```
 
 ## API overview

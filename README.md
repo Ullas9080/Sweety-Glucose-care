@@ -39,3 +39,16 @@ npm run dev
 ```
 
 Open <http://localhost:5173> and create an account.
+
+## Doctor demo account
+
+The project does not create demo accounts automatically. To set up the local doctor demo, choose **Create your account** and register with:
+
+| Field | Value |
+| --- | --- |
+| Name | Sweety Demo Doctor |
+| Email | `demo.doctor@sweety.local` |
+| Password | `SweetyDemoDoc2026!` |
+| Account type | Doctor |
+
+After registration, these are the credentials to use when logging in. A patient must connect to `demo.doctor@sweety.local` from the Care team page before that doctor account will show patient reports.

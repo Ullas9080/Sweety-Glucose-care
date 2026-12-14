@@ -12,6 +12,16 @@ function publicUser(user) {
   return { id: user.id, name: user.name, email: user.email, role: user.role }
 }
 
+function setAccessCookie(res, user) {
+  res.cookie('sweety_access', createToken(user), {
+    httpOnly: true,
+    secure: process.env.COOKIE_SECURE !== 'false',
+    sameSite: 'lax',
+    path: '/api',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  })
+}
+
 export async function register(req, res, next) {
   const body = req.body || {}
   const name = typeof body.name === 'string' ? body.name.trim() : ''
@@ -25,7 +35,8 @@ export async function register(req, res, next) {
   try {
     const passwordHash = await bcrypt.hash(password, 12)
     const user = publicUser(await userModel.createUser({ name, email, passwordHash, role }))
-    res.status(201).json({ user, token: createToken(user) })
+    setAccessCookie(res, user)
+    res.status(201).json({ user })
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ message: 'An account with this email already exists.' })
     next(error)
@@ -42,6 +53,25 @@ export async function login(req, res, next) {
       return res.status(401).json({ message: 'Email or password is incorrect.' })
     }
     const user = publicUser(record)
-    res.json({ user, token: createToken(user) })
+    setAccessCookie(res, user)
+    res.json({ user })
   } catch (error) { next(error) }
+}
+
+export async function currentUser(req, res, next) {
+  try {
+    const user = await userModel.findPublicUserById(req.userId)
+    if (!user) return res.status(401).json({ message: 'Account not found. Please log in again.' })
+    res.json({ user })
+  } catch (error) { next(error) }
+}
+
+export function logout(_req, res) {
+  res.clearCookie('sweety_access', {
+    httpOnly: true,
+    secure: process.env.COOKIE_SECURE !== 'false',
+    sameSite: 'lax',
+    path: '/api',
+  })
+  res.status(204).end()
 }

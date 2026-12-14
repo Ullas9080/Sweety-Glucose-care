@@ -1,11 +1,11 @@
 const API = import.meta.env.VITE_API_URL || '/api'
 
-export async function request(path, { token, ...options } = {}) {
+export async function request(path, options = {}) {
   const response = await fetch(`${API}${path}`, {
     ...options,
+    credentials: 'include',
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   })

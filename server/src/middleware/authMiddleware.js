@@ -2,8 +2,10 @@ import jwt from 'jsonwebtoken'
 import * as userModel from '../models/userModel.js'
 
 export function requireAuth(req, res, next) {
-  const [scheme, token] = (req.get('authorization') || '').split(' ')
-  if (scheme !== 'Bearer' || !token) return res.status(401).json({ message: 'Please log in to continue.' })
+  const [scheme, bearerToken] = (req.get('authorization') || '').split(' ')
+  const cookieToken = (req.headers.cookie || '').split(';').map((item) => item.trim()).find((item) => item.startsWith('sweety_access='))?.slice('sweety_access='.length)
+  const token = scheme === 'Bearer' ? bearerToken : cookieToken
+  if (!token) return res.status(401).json({ message: 'Please log in to continue.' })
   try {
     req.userId = jwt.verify(token, process.env.JWT_SECRET).sub
     next()

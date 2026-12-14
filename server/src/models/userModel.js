@@ -17,3 +17,8 @@ export async function findUserRole(id) {
   const result = await pool.query('SELECT role FROM users WHERE id = $1', [id])
   return result.rows[0]?.role || null
 }
+
+export async function findPublicUserById(id) {
+  const result = await pool.query('SELECT id, name, email, role FROM users WHERE id = $1', [id])
+  return result.rows[0] || null
+}

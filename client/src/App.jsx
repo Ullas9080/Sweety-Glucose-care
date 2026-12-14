@@ -10,7 +10,13 @@ const initials = (name = 'S') => name.trim().split(/\s+/).map((part) => part[0])
 
 function App() {
   const [session, setSession] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sweety-session')) } catch { return null }
+    try {
+      const saved = JSON.parse(localStorage.getItem('sweety-session'))
+      if (!saved?.user) return null
+      const safeSession = { user: saved.user }
+      if (saved.token) localStorage.setItem('sweety-session', JSON.stringify(safeSession))
+      return safeSession
+    } catch { return null }
   })
   const [authMode, setAuthMode] = useState('login')
   const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', role: 'patient' })
@@ -40,7 +46,7 @@ function App() {
   const [isDoctor, setIsDoctor] = useState(() => session?.user?.role === 'doctor')
 
   const loadDashboard = async () => {
-    if (!session?.token) return
+    if (!session?.user) return
     const patientPath = isDoctor ? (selectedPatientId ? `/doctor/patients/${selectedPatientId}` : null) : ''
     if (isDoctor && !patientPath) {
       setReadings([]); setStats(null); setLoading(false)
@@ -49,26 +55,26 @@ function App() {
     setLoading(true)
     try {
       const [readingData, reportData] = await Promise.all([
-        request(`${patientPath}/readings?date=${selectedDate}` || `/readings?date=${selectedDate}`, { token: session.token }),
-        request(`${patientPath}/reports?date=${selectedDate}` || `/reports?date=${selectedDate}`, { token: session.token }),
+        request(`${patientPath}/readings?date=${selectedDate}` || `/readings?date=${selectedDate}`),
+        request(`${patientPath}/reports?date=${selectedDate}` || `/reports?date=${selectedDate}`),
       ])
       setReadings(readingData.readings || [])
       setStats(reportData)
     } catch (e) {
-      if (e.message.includes('token') || e.message.includes('authorized') || e.message.includes('Account not found')) logout()
+      if (e.message.includes('token') || e.message.includes('authorized') || e.message.includes('Account not found') || e.message.includes('log in')) logout()
       else setError(e.message)
     } finally { setLoading(false) }
   }
 
-  useEffect(() => { loadDashboard() }, [session?.token, selectedDate, selectedPatientId, isDoctor])
+  useEffect(() => { loadDashboard() }, [session?.user?.id, selectedDate, selectedPatientId, isDoctor])
   useEffect(() => {
-    if (activePage !== 'readings' || !session?.token || (isDoctor && !selectedPatientId)) return
+    if (activePage !== 'readings' || !session?.user || (isDoctor && !selectedPatientId)) return
     loadHistory()
-  }, [session?.token, activePage, isDoctor, selectedPatientId, historyPage])
+  }, [session?.user?.id, activePage, isDoctor, selectedPatientId, historyPage])
   useEffect(() => {
-    if (!session?.token) return
+    if (!session?.user) return
     const path = session.user?.role === 'doctor' ? '/doctor/patients' : '/assignments'
-    request(path, { token: session.token }).then((result) => {
+    request(path).then((result) => {
       if (session.user?.role === 'doctor') {
         setIsDoctor(true)
         setDoctorPatients(result.patients || [])
@@ -78,7 +84,7 @@ function App() {
         setAssignedDoctors(result.doctors || [])
       }
     }).catch((e) => setCareError(e.message))
-  }, [session?.token])
+  }, [session?.user?.id])
   useEffect(() => { if (success) { const timer = setTimeout(() => setSuccess(''), 2800); return () => clearTimeout(timer) } }, [success])
 
   const daily = stats?.daily
@@ -87,7 +93,8 @@ function App() {
   const average = daily?.average ?? null
   const compareValue = stats?.comparison?.average
 
-  function logout() {
+  async function logout() {
+    await request('/auth/logout', { method: 'POST' }).catch(() => {})
     localStorage.removeItem('sweety-session')
     setSession(null)
     setReadings([])
@@ -101,7 +108,7 @@ function App() {
     event.preventDefault(); setAuthError(''); setAuthBusy(true)
     try {
       const result = await request(`/auth/${authMode}`, { method: 'POST', body: JSON.stringify(authForm) })
-      const nextSession = { token: result.token, user: result.user }
+      const nextSession = { user: result.user }
       localStorage.setItem('sweety-session', JSON.stringify(nextSession)); setSession(nextSession); setIsDoctor(result.user.role === 'doctor'); setActivePage('overview')
     } catch (e) { setAuthError(e.message) } finally { setAuthBusy(false) }
   }
@@ -120,7 +127,7 @@ function App() {
     setSaving(true)
     try {
       await request(editingId ? `/readings/${editingId}` : '/readings', {
-        token: session.token, method: editingId ? 'PATCH' : 'POST',
+        method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify({ date: form.date, slot: form.slot, value: Number(form.value) }),
       })
       setSelectedDate(form.date); await loadDashboard(); if (activePage === 'readings') { setHistoryPage(1); await loadHistory(1) } setSuccess(editingId ? 'Reading updated successfully.' : 'Reading saved. Well done for checking in!'); setEditingId(null); setForm(null)
@@ -129,7 +136,7 @@ function App() {
 
   async function removeReading(id) {
     if (!window.confirm('Delete this glucose reading?')) return
-    try { await request(`/readings/${id}`, { token: session.token, method: 'DELETE' }); await loadDashboard(); if (activePage === 'readings') { const nextPage = Math.min(historyPage, Math.max(1, Math.ceil((historyPagination.total - 1) / historyPagination.limit))); setHistoryPage(nextPage); await loadHistory(nextPage) } setSuccess('Reading deleted.') }
+    try { await request(`/readings/${id}`, { method: 'DELETE' }); await loadDashboard(); if (activePage === 'readings') { const nextPage = Math.min(historyPage, Math.max(1, Math.ceil((historyPagination.total - 1) / historyPagination.limit))); setHistoryPage(nextPage); await loadHistory(nextPage) } setSuccess('Reading deleted.') }
     catch (e) { setError(e.message) }
   }
 
@@ -137,7 +144,7 @@ function App() {
     const ownerPath = isDoctor ? `/doctor/patients/${selectedPatientId}/readings` : '/readings'
     setHistoryLoading(true)
     try {
-      const result = await request(`${ownerPath}?page=${page}&limit=10`, { token: session.token })
+      const result = await request(`${ownerPath}?page=${page}&limit=10`)
       setHistoryReadings(result.readings || [])
       setHistoryPagination(result.pagination || { page, limit: 10, total: result.readings?.length || 0, totalPages: 1 })
     } catch (e) { setError(e.message) }
@@ -145,13 +152,13 @@ function App() {
   }
 
   async function loadCareTeam() {
-    const result = await request('/assignments', { token: session.token })
+    const result = await request('/assignments')
     setAssignedDoctors(result.doctors || [])
   }
 
   async function refreshDoctorPatients() {
     try {
-      const result = await request('/doctor/patients', { token: session.token })
+      const result = await request('/doctor/patients')
       const patients = result.patients || []
       setDoctorPatients(patients)
       setSelectedPatientId((current) => patients.some((patient) => patient.id === current) ? current : patients[0]?.id || '')
@@ -162,7 +169,7 @@ function App() {
   async function assignDoctor(event) {
     event.preventDefault(); setCareError(''); setCareSuccess('')
     try {
-      const result = await request('/assignments', { token: session.token, method: 'POST', body: JSON.stringify({ doctorEmail }) })
+      const result = await request('/assignments', { method: 'POST', body: JSON.stringify({ doctorEmail }) })
       setCareSuccess(result.message); setDoctorEmail(''); await loadCareTeam()
     } catch (e) { setCareError(e.message) }
   }
@@ -170,7 +177,7 @@ function App() {
   async function removeDoctor(doctorId) {
     setCareError(''); setCareSuccess('')
     try {
-      await request(`/assignments/${doctorId}`, { token: session.token, method: 'DELETE' })
+      await request(`/assignments/${doctorId}`, { method: 'DELETE' })
       setAssignedDoctors((current) => current.filter((doctor) => doctor.id !== doctorId))
       setCareSuccess('Doctor removed from your care team.')
     } catch (e) { setCareError(e.message) }
@@ -181,7 +188,7 @@ function App() {
     const key = dateKey(date); if (key <= today) setSelectedDate(key)
   }
 
-  if (!session?.token) return <AuthScreen mode={authMode} setMode={(mode) => { setAuthMode(mode); setAuthError('') }} form={authForm} setForm={setAuthForm} onSubmit={submitAuth} error={authError} busy={authBusy} />
+  if (!session?.user) return <AuthScreen mode={authMode} setMode={(mode) => { setAuthMode(mode); setAuthError('') }} form={authForm} setForm={setAuthForm} onSubmit={submitAuth} error={authError} busy={authBusy} />
 
   return (
     <div className="app-shell">

@@ -21,15 +21,15 @@ readingsRouter.post('/', async (req, res, next) => {
   try {
     await client.query('BEGIN')
     await lockDay(client, req.userId, req.body.date)
-    const duplicate = await client.query('SELECT 1 FROM readings WHERE user_id = $1 AND date = $2 AND slot = $3', [req.userId, req.body.date, req.body.slot])
-    if (duplicate.rowCount) {
-      await client.query('ROLLBACK')
-      return res.status(409).json({ message: `You already have an ${req.body.slot} reading for this date.` })
-    }
     const count = await client.query('SELECT count(*)::int AS count FROM readings WHERE user_id = $1 AND date = $2', [req.userId, req.body.date])
     if (count.rows[0].count >= 4) {
       await client.query('ROLLBACK')
       return res.status(409).json({ message: 'You can add only 4 readings per day.' })
+    }
+    const duplicate = await client.query('SELECT 1 FROM readings WHERE user_id = $1 AND date = $2 AND slot = $3', [req.userId, req.body.date, req.body.slot])
+    if (duplicate.rowCount) {
+      await client.query('ROLLBACK')
+      return res.status(409).json({ message: duplicateSlotMessage(req.body.slot) })
     }
     const result = await client.query(
       'INSERT INTO readings (user_id, date, slot, value) VALUES ($1, $2, $3, $4) RETURNING id, date::text, slot, value, created_at',
@@ -39,7 +39,7 @@ readingsRouter.post('/', async (req, res, next) => {
     res.status(201).json({ reading: formatReading(result.rows[0]) })
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
-    if (error.code === '23505') return res.status(409).json({ message: `You already have an ${req.body.slot} reading for this date.` })
+    if (error.code === '23505') return res.status(409).json({ message: duplicateSlotMessage(req.body.slot) })
     next(error)
   } finally { client.release() }
 })
@@ -59,7 +59,7 @@ readingsRouter.patch('/:id', async (req, res, next) => {
     const duplicate = await client.query('SELECT 1 FROM readings WHERE user_id = $1 AND date = $2 AND slot = $3 AND id <> $4', [req.userId, req.body.date, req.body.slot, req.params.id])
     if (duplicate.rowCount) {
       await client.query('ROLLBACK')
-      return res.status(409).json({ message: `You already have an ${req.body.slot} reading for this date.` })
+      return res.status(409).json({ message: duplicateSlotMessage(req.body.slot) })
     }
     const count = await client.query('SELECT count(*)::int AS count FROM readings WHERE user_id = $1 AND date = $2 AND id <> $3', [req.userId, req.body.date, req.params.id])
     if (count.rows[0].count >= 4) {
@@ -74,7 +74,7 @@ readingsRouter.patch('/:id', async (req, res, next) => {
     res.json({ reading: formatReading(result.rows[0]) })
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
-    if (error.code === '23505') return res.status(409).json({ message: `You already have an ${req.body.slot} reading for this date.` })
+    if (error.code === '23505') return res.status(409).json({ message: duplicateSlotMessage(req.body.slot) })
     next(error)
   } finally { client.release() }
 })
@@ -93,6 +93,11 @@ function formatReading(row) {
 
 async function lockDay(client, userId, date) {
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${userId}:${date}`])
+}
+
+function duplicateSlotMessage(slot) {
+  const article = slot.startsWith('After') ? 'an' : 'a'
+  return `You already have ${article} ${slot} reading for this date.`
 }
 
 export async function getReportData(userId, selectedDate, db = pool) {

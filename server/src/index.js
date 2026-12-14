@@ -1,9 +1,10 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
-import { authRouter, requireAuth } from './auth.js'
+import { authRouter, requireAuth, requireDoctor, requirePatient } from './auth.js'
 import { pool } from './database.js'
 import { readingsRouter, reportsRouter } from './readings.js'
+import { assignmentsRouter, doctorRouter } from './care-team.js'
 
 const app = express()
 const port = Number(process.env.PORT || 4000)
@@ -16,8 +17,10 @@ app.get('/api/health', async (_req, res) => {
   catch { res.status(503).json({ status: 'unavailable', database: 'disconnected' }) }
 })
 app.use('/api/auth', authRouter)
-app.use('/api/readings', requireAuth, readingsRouter)
-app.use('/api/reports', requireAuth, reportsRouter)
+app.use('/api/readings', requireAuth, requirePatient, readingsRouter)
+app.use('/api/reports', requireAuth, requirePatient, reportsRouter)
+app.use('/api/assignments', requireAuth, requirePatient, assignmentsRouter)
+app.use('/api/doctor', requireAuth, requireDoctor, doctorRouter)
 app.use((req, res) => res.status(404).json({ message: 'Page not found.' }))
 app.use((error, _req, res, _next) => {
   console.error(error)

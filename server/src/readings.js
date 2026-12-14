@@ -87,7 +87,7 @@ readingsRouter.delete('/:id', async (req, res, next) => {
   } catch (error) { next(error) }
 })
 
-function formatReading(row) {
+export function formatReading(row) {
   return { id: row.id, date: row.date, slot: row.slot, value: Number(row.value), time: new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: process.env.APP_TIME_ZONE || 'Asia/Kolkata' }).format(new Date(row.created_at)) }
 }
 

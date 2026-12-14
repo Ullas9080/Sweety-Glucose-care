@@ -30,6 +30,10 @@ function App() {
   const [doctorPatients, setDoctorPatients] = useState([])
   const [assignedDoctors, setAssignedDoctors] = useState([])
   const [selectedPatientId, setSelectedPatientId] = useState('')
+  const [historyReadings, setHistoryReadings] = useState([])
+  const [historyPagination, setHistoryPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 })
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historyLoading, setHistoryLoading] = useState(false)
   const [doctorEmail, setDoctorEmail] = useState('')
   const [careError, setCareError] = useState('')
   const [careSuccess, setCareSuccess] = useState('')
@@ -51,16 +55,16 @@ function App() {
       setReadings(readingData.readings || [])
       setStats(reportData)
     } catch (e) {
-      if (e.message.includes('token') || e.message.includes('authorized')) logout()
+      if (e.message.includes('token') || e.message.includes('authorized') || e.message.includes('Account not found')) logout()
       else setError(e.message)
     } finally { setLoading(false) }
   }
 
   useEffect(() => { loadDashboard() }, [session?.token, selectedDate, selectedPatientId, isDoctor])
   useEffect(() => {
-    if (isDoctor && activePage === 'readings') setActivePage('overview')
-    if (!isDoctor && activePage === 'patients') setActivePage('overview')
-  }, [isDoctor, activePage])
+    if (activePage !== 'readings' || !session?.token || (isDoctor && !selectedPatientId)) return
+    loadHistory()
+  }, [session?.token, activePage, isDoctor, selectedPatientId, historyPage])
   useEffect(() => {
     if (!session?.token) return
     const path = session.user?.role === 'doctor' ? '/doctor/patients' : '/assignments'
@@ -119,14 +123,25 @@ function App() {
         token: session.token, method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify({ date: form.date, slot: form.slot, value: Number(form.value) }),
       })
-      setSelectedDate(form.date); await loadDashboard(); setSuccess(editingId ? 'Reading updated successfully.' : 'Reading saved. Well done for checking in!'); setEditingId(null); setForm(null)
+      setSelectedDate(form.date); await loadDashboard(); if (activePage === 'readings') { setHistoryPage(1); await loadHistory(1) } setSuccess(editingId ? 'Reading updated successfully.' : 'Reading saved. Well done for checking in!'); setEditingId(null); setForm(null)
     } catch (e) { setError(e.message) } finally { setSaving(false) }
   }
 
   async function removeReading(id) {
     if (!window.confirm('Delete this glucose reading?')) return
-    try { await request(`/readings/${id}`, { token: session.token, method: 'DELETE' }); await loadDashboard(); setSuccess('Reading deleted.') }
+    try { await request(`/readings/${id}`, { token: session.token, method: 'DELETE' }); await loadDashboard(); if (activePage === 'readings') { const nextPage = Math.min(historyPage, Math.max(1, Math.ceil((historyPagination.total - 1) / historyPagination.limit))); setHistoryPage(nextPage); await loadHistory(nextPage) } setSuccess('Reading deleted.') }
     catch (e) { setError(e.message) }
+  }
+
+  async function loadHistory(page = historyPage) {
+    const ownerPath = isDoctor ? `/doctor/patients/${selectedPatientId}/readings` : '/readings'
+    setHistoryLoading(true)
+    try {
+      const result = await request(`${ownerPath}?page=${page}&limit=10`, { token: session.token })
+      setHistoryReadings(result.readings || [])
+      setHistoryPagination(result.pagination || { page, limit: 10, total: result.readings?.length || 0, totalPages: 1 })
+    } catch (e) { setError(e.message) }
+    finally { setHistoryLoading(false) }
   }
 
   async function loadCareTeam() {
@@ -178,6 +193,7 @@ function App() {
           {isDoctor
             ? <button className={`nav-item ${activePage === 'patients' ? 'selected' : ''}`} onClick={() => { setActivePage('patients'); setMobileNav(false) }}><span className="nav-icon"><Users size={18} /></span>My patients <span className="nav-count">{doctorPatients.length}</span></button>
             : <button className={`nav-item ${activePage === 'readings' ? 'selected' : ''}`} onClick={() => { setActivePage('readings'); setMobileNav(false) }}><span className="nav-icon"><Droplet size={18} /></span>My readings <span className="nav-count">{readings.length}</span></button>}
+          {isDoctor && <button className={`nav-item ${activePage === 'readings' ? 'selected' : ''}`} onClick={() => { setActivePage('readings'); setMobileNav(false); setHistoryPage(1) }}><span className="nav-icon"><Droplet size={18} /></span>Patient readings</button>}
           <button className={`nav-item ${activePage === 'reports' ? 'selected' : ''}`} onClick={() => { setActivePage('reports'); setMobileNav(false) }}><span className="nav-icon"><TrendingUp size={18} /></span>Reports</button>
           {!isDoctor && <button className={`nav-item ${activePage === 'care' ? 'selected' : ''}`} onClick={() => { setActivePage('care'); setMobileNav(false) }}><span className="nav-icon"><Users size={18} /></span>Care team <span className="nav-count">{assignedDoctors.length}</span></button>}
         </nav>
@@ -188,10 +204,10 @@ function App() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="Open menu"><Menu size={21} /></button><div className="breadcrumb">My workspace <ChevronRight size={14} /><strong>{activePage === 'overview' ? 'Overview' : activePage === 'readings' ? 'My readings' : activePage === 'patients' ? 'My patients' : activePage === 'care' ? 'Care team' : 'Reports'}</strong></div><div className="topbar-right">{isDoctor && <label className="patient-picker"><Users size={15} /><select aria-label="Select patient" value={selectedPatientId} onChange={(event) => setSelectedPatientId(event.target.value)}><option value="">Select a patient</option>{doctorPatients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</select></label>}<span className="today-tag"><span />{isDoctor ? 'Assigned patients only' : 'Your private health space'}</span><button className="user-menu" onClick={logout} title="Log out"><span className="avatar">{initials(session.user?.name)}</span><span className="user-name">{session.user?.name || 'My account'}</span><LogOut size={15} /></button></div></header>
+        <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="Open menu"><Menu size={21} /></button><div className="breadcrumb">My workspace <ChevronRight size={14} /><strong>{activePage === 'overview' ? 'Overview' : activePage === 'readings' ? (isDoctor ? 'Patient readings' : 'My readings') : activePage === 'patients' ? 'My patients' : activePage === 'care' ? 'Care team' : 'Reports'}</strong></div><div className="topbar-right">{isDoctor && <label className="patient-picker"><Users size={15} /><select aria-label="Select patient" value={selectedPatientId} onChange={(event) => { setSelectedPatientId(event.target.value); setHistoryPage(1) }}><option value="">Select a patient</option>{doctorPatients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</select></label>}<span className="today-tag"><span />{isDoctor ? 'Assigned patients only' : 'Your private health space'}</span><button className="user-menu" onClick={logout} title="Log out"><span className="avatar">{initials(session.user?.name)}</span><span className="user-name">{session.user?.name || 'My account'}</span><LogOut size={15} /></button></div></header>
 
         <div className="page-content">
-          <div className="welcome-row"><div><div className="eyebrow">{isDoctor ? <Users size={14} /> : <Activity size={14} />}{isDoctor ? ' ASSIGNED PATIENT CARE' : ' YOUR HEALTH, AT YOUR PACE'}</div><h1>{isDoctor ? (activePage === 'patients' ? 'My patients' : selectedPatientId ? `Reports for ${doctorPatients.find((patient) => patient.id === selectedPatientId)?.name || 'your patient'}` : 'Patient overview') : activePage === 'overview' ? <>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, {session.user?.name?.split(' ')[0] || 'there'}</> : activePage === 'readings' ? 'My readings' : activePage === 'care' ? 'Your care team' : 'Your reports'}</h1><p className="page-subtitle">{isDoctor ? 'Review readings and reports for patients who have connected with you.' : activePage === 'care' ? 'Choose which doctor can view your readings and reports.' : activePage === 'overview' ? 'A little check-in goes a long way. Here’s your health at a glance.' : 'A clearer picture of your glucose, one day at a time.'}</p></div>{!isDoctor && <button className="primary-button top-add" onClick={() => openForm()}><Plus size={17} /> Add a reading</button>}</div>
+          <div className="welcome-row"><div><div className="eyebrow">{isDoctor ? <Users size={14} /> : <Activity size={14} />}{isDoctor ? ' ASSIGNED PATIENT CARE' : ' YOUR HEALTH, AT YOUR PACE'}</div><h1>{isDoctor ? (activePage === 'patients' ? 'My patients' : activePage === 'readings' ? `Readings for ${doctorPatients.find((patient) => patient.id === selectedPatientId)?.name || 'your patient'}` : activePage === 'reports' ? `Reports for ${doctorPatients.find((patient) => patient.id === selectedPatientId)?.name || 'your patient'}` : selectedPatientId ? `Overview for ${doctorPatients.find((patient) => patient.id === selectedPatientId)?.name || 'your patient'}` : 'Patient overview') : activePage === 'overview' ? <>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, {session.user?.name?.split(' ')[0] || 'there'}</> : activePage === 'readings' ? 'My readings' : activePage === 'care' ? 'Your care team' : 'Your reports'}</h1><p className="page-subtitle">{isDoctor ? activePage === 'patients' ? 'Review the patients who have connected with you.' : 'Review readings and reports for the selected patient.' : activePage === 'care' ? 'Choose which doctor can view your readings and reports.' : activePage === 'overview' ? 'A little check-in goes a long way. Here’s your health at a glance.' : 'A clearer picture of your glucose, one day at a time.'}</p></div>{!isDoctor && <button className="primary-button top-add" onClick={() => openForm()}><Plus size={17} /> Add a reading</button>}</div>
 
           <div className="date-strip"><button className="date-arrow" onClick={() => shiftDate(-1)} aria-label="Previous day"><ChevronLeft size={19} /></button><CalendarDays size={17} className="date-icon" /><span className="date-selected">{selectedDate === today ? 'Today' : displayDate(selectedDate, { weekday: 'short', day: 'numeric', month: 'long' })}</span><span className="date-divider" /><span className="date-long">{displayDate(selectedDate, { day: 'numeric', month: 'long', year: 'numeric' })}</span><button className="date-arrow" onClick={() => shiftDate(1)} disabled={selectedDate >= today} aria-label="Next day"><ChevronRight size={19} /></button><button className="date-jump" onClick={() => setSelectedDate(today)}>Go to today</button></div>
 
@@ -199,25 +215,11 @@ function App() {
           {success && <div className="toast success-toast" role="status"><Check size={17} />{success}</div>}
 
           {activePage === 'care' && !isDoctor ? <CareTeamPanel doctors={assignedDoctors} email={doctorEmail} setEmail={setDoctorEmail} onSubmit={assignDoctor} onRemove={removeDoctor} error={careError} success={careSuccess} /> : isDoctor && activePage === 'patients' ? <DoctorPatientsPanel patients={doctorPatients} onRefresh={refreshDoctorPatients} onSelect={(patientId) => { setSelectedPatientId(patientId); setActivePage('overview') }} /> : isDoctor && !selectedPatientId ? <section className="panel access-empty"><Users size={24} /><h2>No patients connected yet</h2><p>Ask a patient to add your doctor account email from their Care team page.</p></section> : <>
-          <section className="stats-grid" aria-label="Daily glucose summary">
-            <StatCard icon={<TrendingUp size={18} />} iconTone="lavender" label="Daily average" value={average != null ? `${average}` : '—'} unit={average != null ? 'mg/dl' : ''} note={compareValue != null && average != null ? `${average <= compareValue ? '↓' : '↑'} ${Math.abs(average - compareValue).toFixed(1)} from last month` : 'Based on today’s readings'} trend={compareValue != null && average != null ? (average <= compareValue ? 'down' : 'up') : ''} />
-            <StatCard icon={<ArrowUpRight size={18} />} iconTone="peach" label="Highest reading" value={daily?.highest ?? '—'} unit={daily?.highest ? 'mg/dl' : ''} note={daily?.highest ? 'Your peak today' : 'No readings just yet'} />
-            <StatCard icon={<ArrowDownRight size={18} />} iconTone="mint" label="Lowest reading" value={daily?.lowest ?? '—'} unit={daily?.lowest ? 'mg/dl' : ''} note={daily?.lowest ? 'Your low today' : 'No readings just yet'} />
-            <StatCard icon={<Droplet size={18} />} iconTone="blue" label="Today’s checks" value={`${todayTaken}`} unit={`/ 4`} note={todayTaken === 4 ? 'All checks done today!' : `${4 - todayTaken} ${4 - todayTaken === 1 ? 'check' : 'checks'} left today`} />
-          </section>
-
-          <div className="content-grid">
-            <section className="panel readings-panel"><div className="panel-header"><div><div className="panel-kicker">YOUR DAY, IN A SNAPSHOT</div><h2>Today’s readings <span className="count-pill">{todayTaken}</span></h2></div><button className="text-button" onClick={() => setActivePage('readings')}>View all <ChevronRight size={15} /></button></div>
-              {loading ? <div className="empty-state"><div className="loading-dots"><i /><i /><i /></div><p>Loading readings…</p></div> : dayReadings.length ? <div className="reading-list">{dayReadings.map((reading, index) => <ReadingRow key={reading.id} reading={reading} index={index} readOnly={isDoctor} onEdit={() => openForm(reading)} onDelete={() => removeReading(reading.id)} />)}</div> : <div className="empty-state"><div className="empty-illustration"><div className="empty-drop"><Droplet size={24} /></div><span className="empty-orbit orbit-one" /><span className="empty-orbit orbit-two" /></div><h3>No readings for this date</h3><p>{isDoctor ? 'This patient has no readings for the selected date.' : <>No readings for this day yet.<br />Every check-in is a step toward understanding.</>}</p>{!isDoctor && <button className="secondary-button" onClick={() => openForm()}><Plus size={16} /> Add your first reading</button>}</div>}
-            </section>
-
-            <section className="panel weekly-panel"><div className="panel-header"><div><div className="panel-kicker">MONTHLY SUMMARY</div><h2>Month at a glance</h2></div><div className="month-pill"><CalendarDays size={14} />{displayDate(selectedDate, { month: 'short', year: 'numeric' })}</div></div><div className="month-summary"><div><span className="month-summary-label">Month-to-date average</span><div className="month-average">{stats?.monthToDate?.average ?? '—'} <small>mg/dl</small></div></div><div className="month-count"><div className="month-count-icon"><Droplet size={17} /></div><span><strong>{stats?.monthToDate?.count ?? 0}</strong><small>readings</small></span></div></div><MiniChart values={stats?.trend || []} selectedDate={selectedDate} /><div className="chart-legend"><span><i className="legend-dot" />Daily average</span><span className="goal-label"><span className="goal-line" />Target guide</span></div><div className="monthly-note"><Activity size={15} /><span>Daily averages for the selected month</span></div></section>
-          </div>
-
-          <section className="panel report-panel"><div className="panel-header report-head"><div><div className="panel-kicker">YOUR HEALTH STORY, OVER TIME</div><h2>Reports & insights</h2></div><span className="report-private"><span />{isDoctor ? 'Shared by patient' : 'Just for you'}</span></div><div className="report-cards"><ReportCard title="Daily report" subtitle={displayDate(selectedDate, { day: 'numeric', month: 'short', year: 'numeric' })} data={daily} icon={<Sun size={17} />} tone="daily" emptyMessage="No readings for this day yet." readings={daily?.readings} onEdit={isDoctor ? undefined : openForm} />
-            <ReportCard title="Month to date" subtitle={`${displayDate(`${selectedDate.slice(0, 7)}-01`, { day: 'numeric', month: 'short' })} – ${displayDate(selectedDate, { day: 'numeric', month: 'short', year: 'numeric' })}`} data={stats?.monthToDate} icon={<CalendarDays size={17} />} tone="mtd" emptyMessage="Your month’s summary will appear here." />
-            <ReportCard title="Last month" subtitle={stats?.previousMonth ? `${displayDate(stats.previousMonth.start, { day: 'numeric', month: 'short' })} – ${displayDate(stats.previousMonth.end, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Previous month'} data={stats?.previousMonth} icon={<Moon size={17} />} tone="prev" emptyMessage="Your previous month’s summary will appear here." /></div></section>
-          <footer className="page-footer"><span>{isDoctor ? 'Reports are shared by the patient.' : <>Take a breath. You’re doing better than you think <Heart size={13} fill="currentColor" /></>}</span><span>{isDoctor ? 'Only assigned patients are visible' : 'Your data is private & secure'}</span></footer></>}
+          {activePage === 'readings'
+            ? <ReadingHistoryPanel readings={historyReadings} pagination={historyPagination} page={historyPage} loading={historyLoading} isDoctor={isDoctor} onPageChange={setHistoryPage} onEdit={openForm} onDelete={removeReading} onAdd={() => openForm()} />
+            : activePage === 'reports'
+              ? <ReportsPanel stats={stats} selectedDate={selectedDate} isDoctor={isDoctor} onEdit={openForm} onDelete={removeReading} />
+              : <OverviewPanel daily={daily} average={average} compareValue={compareValue} todayTaken={todayTaken} readings={dayReadings} loading={loading} stats={stats} selectedDate={selectedDate} isDoctor={isDoctor} setActivePage={setActivePage} openForm={openForm} removeReading={removeReading} />}</>}
         </div>
       </main>
 
@@ -238,6 +240,47 @@ function CareTeamPanel({ doctors, email, setEmail, onSubmit, onRemove, error, su
     <form className="care-team-form" onSubmit={onSubmit}><label htmlFor="doctor-email">Doctor account email</label><div className="care-team-input"><input id="doctor-email" type="email" required placeholder="doctor@example.com" value={email} onChange={(event) => setEmail(event.target.value)} /><button className="primary-button" type="submit"><UserPlus size={16} /> Connect doctor</button></div></form>
     {error && <p className="care-team-message form-error" role="alert">{error}</p>}{success && <p className="care-team-message care-team-success" role="status"><Check size={15} />{success}</p>}
     <div className="care-team-list">{doctors.length ? doctors.map((doctor) => <article className="care-doctor-row" key={doctor.id}><div className="care-doctor-icon"><Users size={17} /></div><div className="care-doctor-info"><strong>{doctor.name}</strong><span>{doctor.email}</span></div><button className="secondary-button" onClick={() => onRemove(doctor.id)} type="button"><Link2 size={14} /> Remove access</button></article>) : <div className="care-team-empty"><Users size={20} /><p>No doctors have access yet.</p></div>}</div>
+  </section>
+}
+
+function OverviewPanel({ daily, average, compareValue, todayTaken, readings, loading, stats, selectedDate, isDoctor, setActivePage, openForm, removeReading }) {
+  return <>
+    <section className="stats-grid" aria-label="Daily glucose summary">
+      <StatCard icon={<TrendingUp size={18} />} iconTone="lavender" label="Daily average" value={average != null ? `${average}` : '—'} unit={average != null ? 'mg/dl' : ''} note={compareValue != null && average != null ? `${average <= compareValue ? '↓' : '↑'} ${Math.abs(average - compareValue).toFixed(1)} from last month` : 'Based on today’s readings'} trend={compareValue != null && average != null ? (average <= compareValue ? 'down' : 'up') : ''} />
+      <StatCard icon={<ArrowUpRight size={18} />} iconTone="peach" label="Highest reading" value={daily?.highest ?? '—'} unit={daily?.highest ? 'mg/dl' : ''} note={daily?.highest ? 'Your peak today' : 'No readings just yet'} />
+      <StatCard icon={<ArrowDownRight size={18} />} iconTone="mint" label="Lowest reading" value={daily?.lowest ?? '—'} unit={daily?.lowest ? 'mg/dl' : ''} note={daily?.lowest ? 'Your low today' : 'No readings just yet'} />
+      <StatCard icon={<Droplet size={18} />} iconTone="blue" label="Today’s checks" value={`${todayTaken}`} unit={`/ 4`} note={todayTaken === 4 ? 'All checks done today!' : `${4 - todayTaken} ${4 - todayTaken === 1 ? 'check' : 'checks'} left today`} />
+    </section>
+    <div className="content-grid">
+      <section className="panel readings-panel"><div className="panel-header"><div><div className="panel-kicker">YOUR DAY, IN A SNAPSHOT</div><h2>Today’s readings <span className="count-pill">{todayTaken}</span></h2></div><button className="text-button" onClick={() => setActivePage('readings')}>View all <ChevronRight size={15} /></button></div>
+        {loading ? <div className="empty-state"><div className="loading-dots"><i /><i /><i /></div><p>Loading readings…</p></div> : readings.length ? <div className="reading-list">{readings.map((reading, index) => <ReadingRow key={reading.id} reading={reading} index={index} readOnly={isDoctor} onEdit={() => openForm(reading)} onDelete={() => removeReading(reading.id)} />)}</div> : <div className="empty-state"><div className="empty-illustration"><div className="empty-drop"><Droplet size={24} /></div><span className="empty-orbit orbit-one" /><span className="empty-orbit orbit-two" /></div><h3>No readings for this date</h3><p>{isDoctor ? 'This patient has no readings for the selected date.' : <>No readings for this day yet.<br />Every check-in is a step toward understanding.</>}</p>{!isDoctor && <button className="secondary-button" onClick={() => openForm()}><Plus size={16} /> Add your first reading</button>}</div>}
+      </section>
+      <section className="panel weekly-panel"><div className="panel-header"><div><div className="panel-kicker">MONTHLY SUMMARY</div><h2>Month at a glance</h2></div><div className="month-pill"><CalendarDays size={14} />{displayDate(selectedDate, { month: 'short', year: 'numeric' })}</div></div><div className="month-summary"><div><span className="month-summary-label">Month-to-date average</span><div className="month-average">{stats?.monthToDate?.average ?? '—'} <small>mg/dl</small></div></div><div className="month-count"><div className="month-count-icon"><Droplet size={17} /></div><span><strong>{stats?.monthToDate?.count ?? 0}</strong><small>readings</small></span></div></div><MiniChart values={stats?.trend || []} selectedDate={selectedDate} /><div className="chart-legend"><span><i className="legend-dot" />Daily average</span><span className="goal-label"><span className="goal-line" />Target guide</span></div><div className="monthly-note"><Activity size={15} /><span>Daily averages for the selected month</span></div></section>
+    </div>
+    <footer className="page-footer"><span>{isDoctor ? 'Reports are shared by the patient.' : <>Take a breath. You’re doing better than you think <Heart size={13} fill="currentColor" /></>}</span><span>{isDoctor ? 'Only assigned patients are visible' : 'Your data is private & secure'}</span></footer>
+  </>
+}
+
+function ReportsPanel({ stats, selectedDate, isDoctor, onEdit, onDelete }) {
+  const dailyReadings = stats?.daily?.readings || []
+  return <>
+    <section className="panel report-panel"><div className="panel-header report-head"><div><div className="panel-kicker">{isDoctor ? 'PATIENT REPORTS' : 'YOUR HEALTH STORY, OVER TIME'}</div><h2>Reports & insights</h2></div><span className="report-private"><span />{isDoctor ? 'Shared by patient' : 'Just for you'}</span></div><div className="report-cards">
+      <ReportCard title="Daily report" subtitle={displayDate(selectedDate, { day: 'numeric', month: 'short', year: 'numeric' })} data={stats?.daily} icon={<Sun size={17} />} tone="daily" emptyMessage="No readings for this day yet." />
+      <ReportCard title="Month to date" subtitle={`${displayDate(`${selectedDate.slice(0, 7)}-01`, { day: 'numeric', month: 'short' })} – ${displayDate(selectedDate, { day: 'numeric', month: 'short', year: 'numeric' })}`} data={stats?.monthToDate} icon={<CalendarDays size={17} />} tone="mtd" emptyMessage="Your month’s summary will appear here." />
+      <ReportCard title="Last month" subtitle={stats?.previousMonth ? `${displayDate(stats.previousMonth.start, { day: 'numeric', month: 'short' })} – ${displayDate(stats.previousMonth.end, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Previous month'} data={stats?.previousMonth} icon={<Moon size={17} />} tone="prev" emptyMessage="Your previous month’s summary will appear here." />
+    </div></section>
+    <section className="panel daily-report-readings"><div className="panel-header"><div><div className="panel-kicker">DAILY DETAIL</div><h2>Readings for {displayDate(selectedDate, { day: 'numeric', month: 'short', year: 'numeric' })}</h2></div><span className="count-pill">{dailyReadings.length} readings</span></div>
+      {dailyReadings.length ? <div className="reading-list">{dailyReadings.map((reading, index) => <ReadingRow key={reading.id} reading={reading} index={index} readOnly={isDoctor} onEdit={() => onEdit(reading)} onDelete={() => onDelete(reading.id)} />)}</div> : <div className="report-empty daily-report-empty">No readings for this date yet.</div>}
+    </section>
+    <footer className="page-footer"><span>{isDoctor ? 'Reports are shared by the patient.' : 'Your readings are private.'}</span><span>{isDoctor ? 'Only assigned patients are visible' : 'Daily, month-to-date, and previous-month summaries'}</span></footer>
+  </>
+}
+
+function ReadingHistoryPanel({ readings, pagination, page, loading, isDoctor, onPageChange, onEdit, onDelete, onAdd }) {
+  return <section className="panel history-panel">
+    <div className="panel-header"><div><div className="panel-kicker">{isDoctor ? 'SELECTED PATIENT' : 'YOUR RECORDS'}</div><h2>{isDoctor ? 'Patient reading history' : 'All readings'}</h2></div><span className="count-pill">{pagination.total} total</span></div>
+    {loading ? <div className="history-empty">Loading reading history…</div> : readings.length ? <div className="history-list">{readings.map((reading) => <article className="history-row" key={reading.id}><div className="history-date"><CalendarDays size={15} /><span>{displayDate(reading.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span></div><div className="history-slot"><Droplet size={15} /><span>{reading.slot}</span></div><div className="history-value"><strong>{reading.value}</strong><span>mg/dl</span></div><div className="history-time"><Clock3 size={13} />{reading.time}</div>{!isDoctor && <div className="row-actions"><button onClick={() => onEdit(reading)} title="Edit reading"><span className="sr-only">Edit</span><ChevronDown size={14} className="edit-glyph" /></button><button onClick={() => onDelete(reading.id)} title="Delete reading"><span className="sr-only">Delete</span><Trash2 size={14} /></button></div>}</article>)}</div> : <div className="history-empty"><Droplet size={22} /><h3>No readings yet</h3><p>{isDoctor ? 'This patient has not recorded any readings.' : 'Add a reading to start your history.'}</p>{!isDoctor && <button className="secondary-button" onClick={onAdd}><Plus size={15} /> Add a reading</button>}</div>}
+    <div className="history-pagination"><span>Page {pagination.totalPages ? page : 0} of {pagination.totalPages}</span><div><button className="secondary-button" disabled={page <= 1 || loading} onClick={() => onPageChange(page - 1)}><ChevronLeft size={14} />Previous</button><button className="secondary-button" disabled={page >= pagination.totalPages || loading} onClick={() => onPageChange(page + 1)}>Next<ChevronRight size={14} /></button></div></div>
   </section>
 }
 

@@ -1,10 +1,12 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
-import { authRouter, requireAuth, requireDoctor, requirePatient } from './auth.js'
+import authRoutes from './routes/authRoutes.js'
+import readingRoutes from './routes/readingRoutes.js'
+import reportRoutes from './routes/reportRoutes.js'
+import { assignmentsRouter, doctorRouter } from './routes/careTeamRoutes.js'
+import { requireAuth, requireDoctor, requirePatient } from './middleware/authMiddleware.js'
 import { pool } from './database.js'
-import { readingsRouter, reportsRouter } from './readings.js'
-import { assignmentsRouter, doctorRouter } from './care-team.js'
 
 const app = express()
 const port = Number(process.env.PORT || 4000)
@@ -16,9 +18,9 @@ app.get('/api/health', async (_req, res) => {
   try { await pool.query('SELECT 1'); res.json({ status: 'ok', database: 'connected' }) }
   catch { res.status(503).json({ status: 'unavailable', database: 'disconnected' }) }
 })
-app.use('/api/auth', authRouter)
-app.use('/api/readings', requireAuth, requirePatient, readingsRouter)
-app.use('/api/reports', requireAuth, requirePatient, reportsRouter)
+app.use('/api/auth', authRoutes)
+app.use('/api/readings', requireAuth, requirePatient, readingRoutes)
+app.use('/api/reports', requireAuth, requirePatient, reportRoutes)
 app.use('/api/assignments', requireAuth, requirePatient, assignmentsRouter)
 app.use('/api/doctor', requireAuth, requireDoctor, doctorRouter)
 app.use((req, res) => res.status(404).json({ message: 'Page not found.' }))

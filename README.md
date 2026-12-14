@@ -25,7 +25,7 @@ On Windows, these can be installed from the official WinGet packages (`Git.Git`,
    ```
 
 3. Copy `server/.env.example` to `server/.env` and set `PGPASSWORD` to your PostgreSQL password. Set `JWT_SECRET` to a long, random value. The default timezone is `Asia/Kolkata`; change `APP_TIME_ZONE` if your local calendar day uses another timezone.
-4. To create the sample patient, doctor, assignment, and readings, run `npm run seed` in the `server` directory. Patient login: `demo@sweety.local` / `SweetyDemo2026!`. Doctor login: `doctor@sweety.local` / `SweetyDoctor2026!`.
+4. Register a patient and a doctor account from the app. Patients can connect a doctor from the Care team page.
 
 In pgAdmin, you can register the local server using host `localhost`, port `5432`, username `postgres`, and your PostgreSQL password. Open the `sweety` database's Query Tool to inspect the `users`, `readings`, and `patient_doctor_assignments` tables.
 
@@ -47,23 +47,17 @@ npm run dev
 
 Open <http://localhost:5173>. The Vite development server proxies `/api` requests to `http://localhost:4000`. The API health check is at <http://localhost:4000/api/health>.
 
-## Tests and production build
-
-```powershell
-cd server
-npm test
-```
+## Production build
 
 ```powershell
 cd client
-npm test
 npm run build
 ```
 
 ## API overview
 
 - `POST /api/auth/register` and `POST /api/auth/login`
-- `GET /api/readings?date=YYYY-MM-DD`, `POST /api/readings`, `PATCH /api/readings/:id`, and `DELETE /api/readings/:id`
+- `GET /api/readings?page=1&limit=20` supports pagination and an optional `date=YYYY-MM-DD` filter; `POST /api/readings`, `PATCH /api/readings/:id`, and `DELETE /api/readings/:id`
 - `GET /api/reports?date=YYYY-MM-DD` for the selected day, month to date, previous full month, and daily chart data
 - `GET /api/assignments`, `POST /api/assignments`, and `DELETE /api/assignments/:doctorId` for patient-controlled doctor access
 - `GET /api/doctor/patients`, plus assigned-patient readings and reports under `/api/doctor/patients/:patientId/...`
@@ -78,8 +72,8 @@ Reading and report routes require `Authorization: Bearer <token>`. The API valid
 - New accounts can be registered as patients or doctors. A patient connects a doctor by email from the Care team page; only that doctor's account can then view the patient's readings and reports. Patients can revoke that access at any time.
 - Doctor role selection is self-service for this assignment and does not verify medical credentials. A production system should verify clinicians before allowing doctor accounts.
 - The chart is a compact month view of daily averages. A larger chart, pagination, deployment configuration, and additional accessibility review would be good next steps.
-- The demo password is only for local demonstration. Change or remove the seeded account before using a non-local deployment.
+- User accounts and readings are created through the application; no demo accounts are included.
 
-## Commits
+## Backend structure
 
-The initial implementation is split into three commits: frontend, API, and database connection/schema/seed setup.
+The Express backend follows MVC: `src/models` owns database access, `src/controllers` handles request and response logic, and `src/routes` maps endpoints. Authentication and role checks live in `src/middleware`.
